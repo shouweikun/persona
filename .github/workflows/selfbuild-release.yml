@@ -1,0 +1,242 @@
+name: selfbuild-release
+
+# Lightweight personal self-build release pipeline for shouweikun/persona:
+# - Builds ONLY darwin/arm64 and linux/amd64 (personad, persona-hub, persona-manager, persona-node, persona-link)
+# - Embeds precompressed web assets, enforces -trimpath, CGO_ENABLED=0, channel=release
+# - Runs upstream privacy & bundled-skills checks + manifest generation & verification
+# - Publishes to GitHub Release (prerelease by default for rehearsal; explicit promote_latest=true only after approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version label (e.g. 0.10.0-selfbuild.1)"
+        required: true
+        default: "0.10.0-selfbuild.1"
+      release_tag:
+        description: "GitHub Release tag to create/update (e.g. selfbuild-20261205-rehearsal)"
+        required: true
+        default: "selfbuild-rehearsal"
+      promote_latest:
+        description: "Mark as GitHub Releases Latest (true ONLY after owner approval for production upgrade)"
+        type: boolean
+        required: true
+        default: false
+  push:
+    tags:
+      - 'selfbuild-*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: selfbuild-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build darwin/arm64 + linux/amd64 (release channel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Authorize publisher
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          if [[ "$ACTOR" != "shouweikun" || "$TRIGGERING_ACTOR" != "shouweikun" ]]; then
+            echo "Only shouweikun can run selfbuild-release." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: true
+          cache-dependency-path: server/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PROMOTE: ${{ inputs.promote_latest }}
+        run: |
+          set -euo pipefail
+          BUILD="$(date -u +%Y%m%d%H%M)"
+          COMMIT="$(git rev-parse HEAD)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#selfbuild-}"
+            PROMOTE="false"
+          else
+            TAG="${INPUT_TAG}"
+            VERSION="${INPUT_VERSION}"
+            PROMOTE="${INPUT_PROMOTE}"
+          fi
+          UPDATE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          {
+            echo "build=$BUILD"
+            echo "commit=$COMMIT"
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "promote_latest=$PROMOTE"
+            echo "update_url=$UPDATE_URL"
+          } >> "$GITHUB_OUTPUT"
+          echo "Self-build metadata: tag=$TAG version=$VERSION build=$BUILD commit=$COMMIT promote_latest=$PROMOTE"
+
+      - name: Prepare public CI config
+        run: |
+          set -euo pipefail
+          printf 'PERSONA_CONFIG=%s\n' "$(python3 scripts/operations/ci_release_config.py public --directory "$RUNNER_TEMP/persona-public")" >> "$GITHUB_ENV"
+
+      - name: Build and precompress web client
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          PERSONA_UPDATE_URL: ${{ steps.meta.outputs.update_url }}
+        run: |
+          set -euo pipefail
+          (cd web && npm ci --no-audit --no-fund --registry=https://registry.npmjs.org/ && npm run build)
+          WEBDIST="server/internal/hub/webdist"
+          find "$WEBDIST" -mindepth 1 ! -name README.md -exec rm -rf {} +
+          cp -R web/dist/. "$WEBDIST/"
+          python3 scripts/release/check_bundle_privacy.py --whole-short "$WEBDIST"
+          (cd server && go run ./internal/webasset/precompress internal/hub/webdist)
+          test -n "$(find "$WEBDIST/assets" -type f -name '*.gz' -print -quit)"
+
+      - name: Build darwin/arm64 and linux/amd64 full binary suite
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          UPDATE_URL: ${{ steps.meta.outputs.update_url }}
+        run: |
+          set -euo pipefail
+          OUT="build-selfbuild"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/bin"
+
+          (cd server && go mod verify)
+          (cd server && go generate ./internal/runtimepkg)
+          (cd server && go test -tags releasecheck -count=1 -run '^TestDistBudget$' -v ./internal/runtimepkg)
+
+          TAGS="$(cat server/build-tags.txt)"
+          LDFLAGS="-s -w -X main.version=$VERSION -X main.channel=release -X main.build=$BUILD -X main.commit=$COMMIT -X main.updateURL=$UPDATE_URL"
+
+          for target in darwin/arm64 linux/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            for prog in personad persona-hub persona-manager persona-node persona-link; do
+              echo "Building ${prog}-${os}-${arch}..."
+              (cd server && GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+                go build -tags "$TAGS" -trimpath -ldflags "$LDFLAGS" \
+                -o "../$OUT/bin/${prog}-${os}-${arch}" "./cmd/${prog}")
+            done
+          done
+
+          # Clean embedded webdist back to placeholder
+          find server/internal/hub/webdist -mindepth 1 ! -name README.md -exec rm -rf {} +
+
+      - name: Privacy, skills, version and manifest verification
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          PERSONA_UPDATE_URL: ${{ steps.meta.outputs.update_url }}
+        run: |
+          set -euo pipefail
+          OUT="build-selfbuild"
+          python3 scripts/release/check_bundle_privacy.py --whole-short "$OUT/bin"
+          python3 scripts/release/check_bundle_skills.py "$OUT/bin/personad-linux-amd64"
+          python3 scripts/release/check_bundle_skills.py "$OUT/bin/persona-manager-linux-amd64"
+
+          HOST_BIN="$OUT/bin/personad-linux-amd64"
+          test "$("$HOST_BIN" version)" = "$VERSION"
+          "$HOST_BIN" version -v | grep -qx "channel release, build $BUILD"
+          for prog in persona-hub persona-manager persona-node persona-link; do
+            test "$("$OUT/bin/${prog}-linux-amd64" version -v)" = "$("$HOST_BIN" version -v)"
+          done
+
+          for bin in "$OUT/bin"/personad-* "$OUT/bin"/persona-hub-* "$OUT/bin"/persona-manager-* "$OUT/bin"/persona-node-* "$OUT/bin"/persona-link-*; do
+            gzip -n -9 -c "$bin" > "${bin}.gz"
+          done
+
+          (cd "$OUT/bin" && sha256sum *.gz > SHA256SUMS && printf '%s\n' "$VERSION" > VERSION)
+
+          "$HOST_BIN" release manifest \
+            --dir "$OUT/bin" \
+            --version "$VERSION" \
+            --build "$BUILD" \
+            --commit "$COMMIT" \
+            --channel release \
+            --out "$OUT/bin/latest.json"
+
+          "$HOST_BIN" release verify --dir "$OUT/bin" --manifest "$OUT/bin/latest.json"
+
+          # Verify latest.json strictly contains darwin/arm64 split services + linux/amd64 + channel=release
+          python3 - "$OUT/bin/latest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["channel"] == "release", f"bad channel: {m['channel']}"
+          files = m.get("files", {})
+          nodes = m.get("nodes", {})
+          links = m.get("links", {})
+          programs = m.get("programs", {})
+          for plat in ("darwin/arm64", "linux/amd64"):
+              assert plat in files, f"missing personad for {plat}"
+              assert plat in nodes, f"missing persona-node for {plat}"
+              assert plat in links, f"missing persona-link for {plat}"
+              for svc in ("persona-hub", "persona-manager"):
+                  assert plat in programs.get(svc, {}), f"missing {svc} for {plat}"
+          print("Manifest contract check PASSED:", json.dumps({
+              "version": m["version"], "build": m["build"], "channel": m["channel"], "commit": m["commit"],
+              "files": sorted(files.keys()), "nodes": sorted(nodes.keys()), "links": sorted(links.keys()),
+              "programs": {k: sorted(v.keys()) for k, v in programs.items()},
+          }, indent=2))
+          PY
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          PROMOTE: ${{ steps.meta.outputs.promote_latest }}
+        run: |
+          set -euo pipefail
+          OUT="build-selfbuild/bin"
+          NOTES=$(printf 'Self-build release\n- version: `%s`\n- build: `%s`\n- commit: `%s`\n- channel: `release`\n- platforms: `darwin/arm64`, `linux/amd64`\n' "$VERSION" "$BUILD" "$COMMIT")
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes
+          fi
+
+          CREATE_ARGS=(
+            "$TAG"
+            --target "$COMMIT"
+            --title "$TAG ($VERSION)"
+            --notes "$NOTES"
+          )
+          if [[ "$PROMOTE" == "true" ]]; then
+            CREATE_ARGS+=(--latest)
+          else
+            CREATE_ARGS+=(--prerelease --latest=false)
+          fi
+
+          gh release create "${CREATE_ARGS[@]}" \
+            "$OUT"/*.gz \
+            "$OUT/latest.json" \
+            "$OUT/SHA256SUMS" \
+            "$OUT/VERSION"
