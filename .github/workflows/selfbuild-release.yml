@@ -169,9 +169,13 @@ jobs:
             test "$("$OUT/bin/${prog}-linux-amd64" version -v)" = "$("$HOST_BIN" version -v)"
           done
 
-          for bin in "$OUT/bin"/personad-* "$OUT/bin"/persona-hub-* "$OUT/bin"/persona-manager-* "$OUT/bin"/persona-node-* "$OUT/bin"/persona-link-*; do
-            gzip -n -9 -c "$bin" > "${bin}.gz"
-          done
+          printf '%s\n' \
+            "$OUT/bin"/personad-* \
+            "$OUT/bin"/persona-hub-* \
+            "$OUT/bin"/persona-manager-* \
+            "$OUT/bin"/persona-node-* \
+            "$OUT/bin"/persona-link-* \
+            | xargs -P 4 -I{} bash -c 'gzip -n -9 -c "$1" > "$1.gz"' _ {}
 
           (cd "$OUT/bin" && sha256sum *.gz > SHA256SUMS && printf '%s\n' "$VERSION" > VERSION)
 
@@ -194,15 +198,17 @@ jobs:
           nodes = m.get("nodes", {})
           links = m.get("links", {})
           programs = m.get("programs", {})
-          for plat in ("darwin/arm64", "linux/amd64"):
+          for plat in ("darwin-arm64", "linux-amd64"):
               assert plat in files, f"missing personad for {plat}"
-              assert plat in nodes, f"missing persona-node for {plat}"
+              assert plat in nodes.get("persona-node", {}), f"missing persona-node for {plat}"
               assert plat in links, f"missing persona-link for {plat}"
               for svc in ("persona-hub", "persona-manager"):
                   assert plat in programs.get(svc, {}), f"missing {svc} for {plat}"
           print("Manifest contract check PASSED:", json.dumps({
               "version": m["version"], "build": m["build"], "channel": m["channel"], "commit": m["commit"],
-              "files": sorted(files.keys()), "nodes": sorted(nodes.keys()), "links": sorted(links.keys()),
+              "files": sorted(files.keys()),
+              "nodes": {k: sorted(v.keys()) for k, v in nodes.items()},
+              "links": sorted(links.keys()),
               "programs": {k: sorted(v.keys()) for k, v in programs.items()},
           }, indent=2))
           PY
