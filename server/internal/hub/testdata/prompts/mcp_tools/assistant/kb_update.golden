@@ -1,6 +1,6 @@
 {
   "name": "kb_update",
-  "description": "Write settled facts to the KB. Projects: fields below (dirs: `\u003cmachine\u003e:\u003cpath\u003e` links Agents); merge_into folds a duplicate, unmerge reverses it, each alone. Other kinds take annotations (chats/people: communication_style); recordings (phone-owned) only tags, pinned, projects; topics only name, note, aliases, tags. Explicit tags beat automatic ones. remove_* (ids) permanently unlinks that link. At user's word only: parent (\"\" = top level); milestone adds (no id), edits or removes (id, remove); result has undo. project_mode/source_urls: reference-only keeps pointers/aliases, details stay at source; full alone restores detail writes.",
+  "description": "Write settled KB facts. Projects use dirs (`\u003cmachine\u003e:\u003cpath\u003e`) to link Agents. merge_into and unmerge run alone. Recordings: tags, pinned, projects. Topics: name, note, aliases, tags. Explicit tags win. remove_* permanently unlinks IDs. User only: parent (\"\" = top level); milestone add (no id), edit or remove (id); result has undo. reference-only keeps pointers/aliases; full alone restores detail writes.",
   "input_schema": {
     "type": "object",
     "required": [
@@ -24,6 +24,14 @@
       "id": {
         "type": "string",
         "description": "id or project name (creates if new)"
+      },
+      "ack_timeline_through": {
+        "type": "integer",
+        "description": "ack reviewed project timeline_end; send only with ack_timeline_hash and target"
+      },
+      "ack_timeline_hash": {
+        "type": "string",
+        "description": "matching freshness.timeline_hash"
       },
       "merge_into": {
         "type": "string",

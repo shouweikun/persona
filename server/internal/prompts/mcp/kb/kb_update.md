@@ -1,4 +1,4 @@
-Write settled facts to the KB. Projects: fields below (dirs: `<machine>:<path>` links Agents); merge_into folds a duplicate, unmerge reverses it, each alone. Other kinds take annotations (chats/people: communication_style); recordings (phone-owned) only tags, pinned, projects; topics only name, note, aliases, tags. Explicit tags beat automatic ones. remove_* (ids) permanently unlinks that link. At user's word only: parent ("" = top level); milestone adds (no id), edits or removes (id, remove); result has undo. project_mode/source_urls: reference-only keeps pointers/aliases, details stay at source; full alone restores detail writes.{{template "shared/mcp_language" .}}
+Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. merge_into and unmerge run alone. Recordings: tags, pinned, projects. Topics: name, note, aliases, tags. Explicit tags win. remove_* permanently unlinks IDs. User only: parent ("" = top level); milestone add (no id), edit or remove (id); result has undo. reference-only keeps pointers/aliases; full alone restores detail writes.{{template "shared/mcp_language" .}}
 
 ```json
 {
@@ -12,6 +12,14 @@ Write settled facts to the KB. Projects: fields below (dirs: `<machine>:<path>` 
     "id": {
       "type": "string",
       "description": "id or project name (creates if new)"
+    },
+    "ack_timeline_through": {
+      "type": "integer",
+      "description": "ack reviewed project timeline_end; send only with ack_timeline_hash and target"
+    },
+    "ack_timeline_hash": {
+      "type": "string",
+      "description": "matching freshness.timeline_hash"
     },
     "merge_into": {
       "type": "string",
@@ -77,9 +85,7 @@ Write settled facts to the KB. Projects: fields below (dirs: `<machine>:<path>` 
     },
     "tags": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "summary": {
       "type": "string",
@@ -91,52 +97,36 @@ Write settled facts to the KB. Projects: fields below (dirs: `<machine>:<path>` 
     },
     "aliases": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "remove_aliases": {
       "type": "array",
-      "items": {
-        "type": "string"
-      },
+      "items": { "type": "string" },
       "description": "projects: drop wrong or generic aliases"
     },
     "chats": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "remove_chats": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "people": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "remove_people": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "dirs": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
     "projects": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     }
   }
 }

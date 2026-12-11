@@ -12,6 +12,8 @@ import (
 // kbwire.Update, so the extension protocol (kb.update) has no way to send it.
 type UserUpdate struct {
 	Update
+	AckTimelineThrough *int64 `json:"ack_timeline_through,omitempty"`
+	AckTimelineHash    string `json:"ack_timeline_hash,omitempty"`
 	// ExpectedPinned guards a recording correction; omission keeps the original unconditional update.
 	ExpectedPinned *string `json:"expected_pinned,omitempty"`
 	// ProjectMode and SourceURLs are the owner's project settings. An empty SourceURLs list clears the pointers.
@@ -36,6 +38,11 @@ type UserUpdate struct {
 
 // ApplyUser is Apply, or Unmerge when u asks for it.
 func (e *Engine) ApplyUser(kind, id string, u UserUpdate) (string, error) {
+	if u.AckTimelineThrough != nil || u.AckTimelineHash != "" {
+		e.Store.applyMu.Lock()
+		defer e.Store.applyMu.Unlock()
+		return e.ackStandaloneLocked(kind, id, u)
+	}
 	if u.ExpectedPinned != nil && (kind != KindRecording || u.Pinned == nil) {
 		return "", fmt.Errorf("expected_pinned requires a recording pinned update")
 	}
