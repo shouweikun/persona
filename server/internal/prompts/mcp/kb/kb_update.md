@@ -1,4 +1,4 @@
-Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. merge_into and unmerge run alone. Recordings: tags, pinned, projects. Topics: name, note, aliases, tags. Explicit tags win. remove_* permanently unlinks IDs. User only: parent ("" = top level); milestone add (no id), edit or remove (id); result has undo. reference-only keeps pointers/aliases; full alone restores detail writes.{{template "shared/mcp_language" .}}
+Write KB facts. dirs: `machine:path`. Merge/unmerge alone. Explicit tags win. remove_* unlinks IDs. User only: parent ("" = root), milestones, sources, mode. Omit milestone id to add. Reference-only keeps pointers; full restores details.{{template "shared/mcp_language" .}}
 
 ```json
 {
@@ -11,23 +11,41 @@ Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. m
     },
     "id": {
       "type": "string",
-      "description": "id or project name (creates if new)"
+      "description": "ID or project name"
+    },
+    "create": {
+      "type": "boolean",
+      "description": "people/topics by canonical ID"
+    },
+    "stable_identity": {
+      "type": "array",
+      "description": "required to initialize people",
+      "items": {
+        "type": "object",
+        "required": ["kind", "value"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["email", "phone", "github", "telegram", "lark"] },
+          "value": { "type": "string" }
+        }
+      }
+    },
+    "op_id": {
+      "type": "string",
+      "description": "same payload; omit for merges or ack"
     },
     "ack_timeline_through": {
       "type": "integer",
-      "description": "ack reviewed project timeline_end; send only with ack_timeline_hash and target"
+      "description": "reviewed freshness.timeline_end; only with target and hash"
     },
     "ack_timeline_hash": {
       "type": "string",
       "description": "matching freshness.timeline_hash"
     },
     "merge_into": {
-      "type": "string",
-      "description": "projects: fold into slug or name"
+      "type": "string"
     },
     "unmerge": {
-      "type": "boolean",
-      "description": "projects: undo merge"
+      "type": "boolean"
     },
     "parent": {
       "type": "string"
@@ -51,13 +69,12 @@ Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. m
     },
     "project_mode": {
       "type": "string",
-      "enum": ["full", "reference-only"],
-      "description": "user-directed"
+      "enum": ["full", "reference-only"]
     },
     "source_urls": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "user-directed; replace; [] clears"
+      "description": "replace; [] clears"
     },
     "status": {
       "type": "string",
@@ -74,7 +91,7 @@ Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. m
     },
     "communication_style": {
       "type": "string",
-      "description": "chats/people: owner tone; \"\" clears"
+      "description": "chats/people; \"\" clears"
     },
     "importance": {
       "type": "string",
@@ -89,11 +106,11 @@ Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. m
     },
     "summary": {
       "type": "string",
-      "description": "replaces summary.md"
+      "description": "replace summary.md"
     },
     "log": {
       "type": "string",
-      "description": "one line appended to project timeline"
+      "description": "append a project timeline entry"
     },
     "aliases": {
       "type": "array",
@@ -102,7 +119,7 @@ Write settled KB facts. Projects use dirs (`<machine>:<path>`) to link Agents. m
     "remove_aliases": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "projects: drop wrong or generic aliases"
+      "description": "projects only"
     },
     "chats": {
       "type": "array",

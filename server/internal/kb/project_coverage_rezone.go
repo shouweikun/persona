@@ -33,7 +33,7 @@ func (s *Store) rezoneProjectCoverage(slug string, old, rewritten []byte, starts
 		changed = true
 	}
 	if changed {
-		return writeJSON(path, &project)
+		return s.writeProjectReplayMetadata(&project)
 	}
 	return nil
 }

@@ -532,6 +532,33 @@ func TestProjectAckTimelineAfterRezone(t *testing.T) {
 	}
 }
 
+func TestProjectAckTimelinePreservesReplayMetadata(t *testing.T) {
+	engine := testEngine(t, nil)
+	store := engine.Store
+	if _, err := store.Rezone(zone(t, "Asia/Shanghai")); err != nil {
+		t.Fatal(err)
+	}
+	const slug, opID = "ack-keeps-replay", "initial-summary"
+	if _, err := engine.ApplyUser(KindProject, slug, UserUpdate{OpID: opID, Update: Update{Summary: "Locked summary"}}); err != nil {
+		t.Fatal(err)
+	}
+	projectUpdateOK(t, engine, slug, Update{Log: "Reviewed evidence"})
+	_, detail := projectViews(t, engine, slug)
+	freshness := detail.Freshness
+	if _, err := engine.ApplyUser(KindProject, slug, UserUpdate{
+		AckTimelineThrough: &freshness.TimelineEnd,
+		AckTimelineHash:    freshness.TimelineHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := store.entityPath(KindProject, slug)
+	assertReplayStep(t, path, opID, replayPrimary, true)
+	if moved, err := store.Rezone(time.UTC); err != nil || moved != 1 {
+		t.Fatalf("expected one rewritten timeline, got %d, %v", moved, err)
+	}
+	assertReplayStep(t, path, opID, replayPrimary, true)
+}
+
 func TestProjectAckTimelineRejectsRezoneOffsetCollision(t *testing.T) {
 	e := testEngine(t, nil)
 	if _, err := e.Store.Rezone(zone(t, "Asia/Shanghai")); err != nil {

@@ -161,7 +161,7 @@ func (s *Store) advanceProjectSummaryCoverage(slug string, through int64, expect
 	record = record.withTimelineRange(projectTimelineRange{previous.From, through, hash})
 	record.BeforeRezone = nil
 	project.FieldCoverage["summary"] = record
-	return true, writeJSON(path, &project)
+	return true, s.writeProjectReplayMetadata(&project)
 }
 
 // projectAckTimeline validates that through is the exclusive end of a "- " timeline entry at or before the current
