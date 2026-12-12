@@ -398,6 +398,7 @@ func (s *Service) forgetChannelTurns(id string) error {
 	state := c.st
 	state.Runs = slices.DeleteFunc(slices.Clone(state.Runs), func(r *channel.Run) bool { return r.Channel == id })
 	state.Asks = slices.DeleteFunc(slices.Clone(state.Asks), func(a *channel.Ask) bool { return a.Channel == id })
+	state.ChannelAnchor = state.ChannelAnchor.Without(id)
 	if st := s.store(); st != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

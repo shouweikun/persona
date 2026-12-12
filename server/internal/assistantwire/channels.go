@@ -216,6 +216,14 @@ type ChannelReceive struct {
 	Action string `json:"action,omitempty"`
 }
 
+// ChannelAnchor is the latest delivered plugin-channel request saved for a conversation.
+type ChannelAnchor struct {
+	Contribution string `json:"contribution"`
+	ReplyTo      string `json:"reply_to"`
+	Thread       string `json:"thread"`
+	Sequence     int64  `json:"sequence"`
+}
+
 type ChannelStartID string
 
 type ChannelStartRequest struct {

@@ -278,6 +278,11 @@ func (s *Service) commitChannelAdmission(ctx context.Context, binding threadBind
 		run = &stagedRun
 		state = c.st
 		state.Runs, folded = c.foldChannelRun(run)
+		if turn != nil {
+			state.ChannelAnchor = state.ChannelAnchor.With(s.canonical(run.MachineID), run.SessionID, assistantwire.ChannelAnchor{
+				Contribution: run.Channel, ReplyTo: turn.Run.ReplyTo, Thread: turn.Thread, Sequence: next.Seq,
+			})
+		}
 		settings = map[string]any{channelsStateKey: state}
 		if binding.isThread() {
 			p, _ := c.refreshedThreadPrefs(binding, run.MachineID, run.SessionID)
@@ -328,9 +333,10 @@ func (s *Service) commitChannelAdmission(ctx context.Context, binding threadBind
 }
 
 type preparedChannelTurn struct {
-	Run   channel.Run       `json:"run"`
-	Start *channelFirstTurn `json:"start,omitempty"`
-	Send  map[string]any    `json:"send,omitempty"`
+	Run    channel.Run       `json:"run"`
+	Thread string            `json:"thread,omitempty"`
+	Start  *channelFirstTurn `json:"start,omitempty"`
+	Send   map[string]any    `json:"send,omitempty"`
 }
 
 type channelFirstTurn struct {

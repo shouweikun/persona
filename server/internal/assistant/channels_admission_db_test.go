@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/nwverse/persona/server/internal/assistant/channelroute"
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/channel"
 	"github.com/nwverse/persona/server/internal/db"
@@ -44,6 +45,42 @@ func TestPluginChannelRecoversCommittedAdmission(t *testing.T) {
 		t.Fatalf("recovered receipt state %q, sent %d", row.State, f.sent())
 	}
 	requireChannelTags(t, after, boundThread(after, "topic"), "recovered")
+}
+
+func TestPluginChannelReplyRecoversLatestAnchorPostgres(t *testing.T) {
+	dsn := newMigratedDatabase(t, db.ManagerSet)
+	store := openChannelDB(t, dsn)
+	before, _, node := admissionChannelService(t, true, store)
+	close(node.release)
+	first := channel.Message{ID: "first", Thread: "topic", Text: "Start."}
+	receiveDBAdmission(t, before, first)
+	waitAdmissionDrained(t, before)
+	session := boundThread(before, first.Thread)
+	latest := channel.Message{ID: "second", Thread: first.Thread, Text: "Continue."}
+	receiveDBAdmission(t, before, latest)
+	waitAdmissionDrained(t, before)
+	store.Close()
+
+	store = openChannelDB(t, dsn)
+	after, hub, _ := admissionChannelService(t, true, store)
+	registerAssistantSession(hub, session)
+	after.channelsReconnected(t.Context())
+	var state channelsState
+	if _, err := store.Setting(t.Context(), channelsStateKey, &state); err != nil {
+		t.Fatal(err)
+	}
+	anchor, found := state.ChannelAnchor.Lookup("server", session)
+	if !found || anchor.Contribution != "examplechat" || anchor.ReplyTo != latest.ID || anchor.Thread != latest.Thread {
+		t.Fatalf("recovered channel anchor: %+v", anchor)
+	}
+	var sent channel.SendParams
+	hub.answerApp(AppChannels, ChannelsSend, func(raw json.RawMessage) (any, error) {
+		return struct{}{}, json.Unmarshal(raw, &sent)
+	})
+	result := after.mcpCall(t.Context(), "server", session, channelroute.ReplyTool, json.RawMessage(`{"text":"Result after restart"}`), true)
+	if result.IsError || sent.ReplyTo != latest.ID || sent.Text != "Result after restart" || sent.Ref == "" {
+		t.Fatalf("reply after restart: %+v, send: %+v", result, sent)
+	}
 }
 
 func TestPluginChannelCrashReplaysTopicInOrder(t *testing.T) {
@@ -270,6 +307,12 @@ func TestPluginChannelReplaysDeliveryCheckpoint(t *testing.T) {
 			}
 			if runs := after.channelRuns("examplechat"); len(runs) != 1 || runs[0].SessionID != want || runs[0].ReplyTo != m.ID {
 				t.Fatalf("recovered run: %+v", runs)
+			}
+			after.chans.mu.Lock()
+			anchor, found := after.chans.st.ChannelAnchor.Lookup("server", want)
+			after.chans.mu.Unlock()
+			if !found || anchor.ReplyTo != m.ID || anchor.Thread != m.Thread {
+				t.Fatalf("recovered checkpoint anchor: %+v", anchor)
 			}
 			receiveDBAdmission(t, after, m)
 			waitAdmissionDrained(t, after)

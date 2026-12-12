@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/assistant/channelroute"
 	"github.com/nwverse/persona/server/internal/channel"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/proto"
@@ -88,6 +89,74 @@ func TestChannelThreadsGetConversationsOfTheirOwn(t *testing.T) {
 	}
 	if len(runs) != 3 || !sessions[first] || !sessions[second] || !sessions["m1"] {
 		t.Fatalf("one run per conversation: %+v", runs)
+	}
+}
+
+func TestChannelReplyUsesLatestConversationAnchor(t *testing.T) {
+	store := &memStore{}
+	service, hub, node := admissionChannelService(t, true, store)
+	close(node.release)
+	ctx := t.Context()
+	var attempts []channel.SendParams
+	hub.answerApp(AppChannels, ChannelsSend, func(raw json.RawMessage) (any, error) {
+		var params struct {
+			Channel string `json:"channel"`
+			channel.SendParams
+		}
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil, err
+		}
+		if params.Channel != "examplechat" || params.Kind != channel.OutAnswer || params.Ref == "" {
+			return nil, fmt.Errorf("unexpected send: %s", raw)
+		}
+		attempts = append(attempts, params.SendParams)
+		return struct{}{}, nil
+	})
+	call := func(session, args string, assistant bool) proto.ToolResult {
+		t.Helper()
+		return service.mcpCall(ctx, "server", session, channelroute.ReplyTool, json.RawMessage(args), assistant)
+	}
+	if result := call("m1", `{"text":"No channel"}`, true); !result.IsError || !strings.Contains(resultText(result), "channel anchor") {
+		t.Fatalf("unanchored tool result: %+v", result)
+	}
+	for _, message := range []channel.Message{
+		{ID: "first", Thread: "topic", Text: "Start the work."},
+		{ID: "latest", Thread: "topic", Text: "Continue the work.", ReplyTo: "quoted-message"},
+	} {
+		receiveDBAdmission(t, service, message)
+		waitAdmissionDrained(t, service)
+		session := boundThread(service, message.Thread)
+		var saved channelsState
+		if _, err := store.Setting(ctx, channelsStateKey, &saved); err != nil {
+			t.Fatal(err)
+		}
+		anchor, found := saved.ChannelAnchor.Lookup("server", session)
+		if session != "s1" || !found || anchor.Contribution != "examplechat" || anchor.ReplyTo != message.ID || anchor.Thread != message.Thread {
+			t.Fatalf("session %q anchor after %q: %+v", session, message.ID, anchor)
+		}
+	}
+	if !toolListed(service.mcpTools(ctx, true), channelroute.ReplyTool) || toolListed(service.mcpTools(ctx, false), channelroute.ReplyTool) ||
+		!toolListed(service.sessionMCPTools(withToolSet(ctx, json.RawMessage(`{"tool_set":"supervise"}`)), "server", "s1", true, false), channelroute.ReplyTool) {
+		t.Fatal("channel_reply must be listed for assistants, including supervision rounds")
+	}
+	if result := call("s1", `{"text":"Agent attempt"}`, false); !result.IsError {
+		t.Fatalf("Agent tool result: %+v", result)
+	}
+	if result := call("s1", `{"text":"Attempt to retarget","reply_to":"other"}`, true); !result.IsError {
+		t.Fatalf("accepted caller-supplied reply_to: %+v", result)
+	}
+	if len(attempts) != 0 {
+		t.Fatalf("denied calls reached the channel: %+v", attempts)
+	}
+	result := call("s1", `{"text":"Final result"}`, true)
+	if result.IsError || len(attempts) != 1 || attempts[0].ReplyTo != "latest" || attempts[0].Text != "Final result" {
+		t.Fatalf("reply to latest message: %+v, sends: %+v", result, attempts)
+	}
+	if err := service.ChannelUnbound(ctx, ChannelUnbound{Channel: "examplechat"}); err != nil {
+		t.Fatal(err)
+	}
+	if result := call("s1", `{"text":"After unbind"}`, true); !result.IsError || len(attempts) != 1 {
+		t.Fatalf("unbound anchor still sends: %+v", result)
 	}
 }
 

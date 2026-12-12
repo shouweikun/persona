@@ -106,6 +106,7 @@ kb_history_plan
 kb_history_status
 kb_history_stop
 kb_history_resume
+channel_reply
 todo_split
 todo_merge
 todo_external_run

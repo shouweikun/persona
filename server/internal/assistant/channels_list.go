@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/assistant/channelroute"
 	"github.com/nwverse/persona/server/internal/channel"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/proto"
@@ -123,7 +124,7 @@ func (s *Service) channelViewWithRevision(ctx context.Context, v channel.View) (
 		return channel.View{}, channelPrefs{}, errChannelsUnread
 	}
 	v = s.channelWithPrefs(ctx, v, prefs)
-	v.Revision = channelRevision(v, prefs)
+	v.Revision = channelroute.Revision(v, prefs.RoutingVersion, prefs.Target, prefs.ThreadMode, prefs.ThreadIdleHours, prefs.Features)
 	return v, prefs, nil
 }
 

@@ -60,6 +60,20 @@ func (s *Service) ChannelNoted(_ context.Context, p ChannelNoted) {
 	s.channelsChanged()
 }
 
+func (s *Service) toolChannelReply(ctx context.Context, machine, session string, args json.RawMessage) (string, error) {
+	if ctx.Value(asideCallerKey{}) != nil {
+		session = ""
+	}
+	s.chans.mu.Lock()
+	s.loadChannelStateLocked(ctx)
+	anchors, loaded := s.chans.st.ChannelAnchor, s.chans.stLoaded
+	s.chans.mu.Unlock()
+	if !loaded {
+		return "", errChannelsUnread
+	}
+	return anchors.SendReply(ctx, s.canonical(machine), session, args, s.channelSend)
+}
+
 // InteractionAnnounced is interaction.announced: a new card goes to the Feishu bot (as a card) and to the plugin
 // channels that ask in text, when they drive its conversation (or take every agent's).
 func (s *Service) InteractionAnnounced(_ context.Context, p InteractionAnnounced) {

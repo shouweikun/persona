@@ -18,6 +18,7 @@ import (
 	"github.com/nwverse/persona/server/internal/agentprompt"
 	"github.com/nwverse/persona/server/internal/assistant/agentwait"
 	"github.com/nwverse/persona/server/internal/assistant/callerror"
+	"github.com/nwverse/persona/server/internal/assistant/channelroute"
 	"github.com/nwverse/persona/server/internal/assistant/custody"
 	"github.com/nwverse/persona/server/internal/assistant/dispatchcap"
 	"github.com/nwverse/persona/server/internal/assistant/knowledge"
@@ -89,7 +90,7 @@ func (s *Service) Tools(ctx context.Context) []proto.Tool {
 	if ownerReplyApprovalOn(cfg) {
 		tools = append(tools, toolsNamed([]string{ownerActionPrepareTool})...)
 	}
-	tools = append(tools, toolsNamed([]string{"todo_split", "todo_merge", "todo_external_run", "todo_evidence_add"})...)
+	tools = append(tools, toolsNamed([]string{channelroute.ReplyTool, "todo_split", "todo_merge", "todo_external_run", "todo_evidence_add"})...)
 	tools = append(tools, toolsNamed(toolfold.TaskKernelToolNames)...)
 	if s.urgentcall().On(ctx) {
 		tools = append(tools, toolsNamed([]string{"urgent_call"})...)
@@ -428,18 +429,18 @@ func (s *Service) runTool(ctx context.Context, machine, self, name string, args 
 				return "", err
 			}
 		}
-		// The Feishu bot and the channels with pushes on (channels_copies.go), unless the hub deliberately suppressed
+		// The Feishu bot and the channels with pushes on (pushgrade/copies.go), unless the hub deliberately suppressed
 		// this exact notice through grading, the default decision-rights gate, a session mute or the keyless cooldown:
 		// a copy there would interrupt where the phone does not. A suppressed notice marks no channel pushed, so a
 		// turn-end mirror goes as it would without it (#8268). no_device and filtered outcomes keep their existing
 		// channel-copy behavior.
-		var copies *copyReport
+		var copies *pushgrade.CopyReport
 		if pushgrade.SuppressesCopies(res) {
 			s.logf("assistant: notify_user suppressed (%s): no copy to the chat channels", res.Reason)
 		} else {
 			copies = s.channelsCopiedFor(notifID, machine, self, a.Title, a.Body)
 		}
-		copied := copies.answer()
+		copied := copies.Answer()
 		s.northStar().RecordNotify(ctx, machine, self, pushgrade.Missed(res)) // an interruption when a device took it (northstar/north_star.go)
 		s.recordNotification(ctx, notificationEntry{
 			id:                   notifID,
@@ -459,6 +460,8 @@ func (s *Service) runTool(ctx context.Context, machine, self, name string, args 
 		return pushgrade.AnswerText(s.lang(ctx), res, copied), nil
 	case "urgent_call":
 		return s.urgentcall().Tool(ctx, machine, self, args) // urgentcall/urgent_call_tool.go
+	case channelroute.ReplyTool:
+		return s.toolChannelReply(ctx, machine, self, args)
 	case "conversations_list":
 		return s.toolConversationsList(ctx, self, args)
 	case "conversations_switch":

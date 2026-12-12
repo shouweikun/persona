@@ -1,0 +1,21 @@
+{
+  "name": "channel_reply",
+  "description": "在后续轮次得出结论后，回贴到最近一次路由到本会话的频道消息所在话题。目标由会话绑定决定。重试同一条回复时请复用相同的 ref。",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1
+      },
+      "ref": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}
